@@ -4,5 +4,11 @@
     "repository": "Moohan/simmer",
     "ref": "docs/monitoring-and-reneging",
     "mode": "docs"
+  },
+  {
+    "id": "simmer-baseline",
+    "repository": "Moohan/simmer",
+    "ref": "master",
+    "mode": "docs"
   }
 ]
