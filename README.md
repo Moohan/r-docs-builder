@@ -1,3 +1,25 @@
 # R documentation builder
 
-Read-only previews of generated R package documentation and README files on public forks owned by this account. Submit a batch by editing `request.json` on `main`, or manually run the workflow for one target. Each matrix job uploads a patch, file list, source SHA and build status. No target commits are created. Review patches against the recorded SHA before applying them. Only run trusted package code: roxygen and README rendering execute R code.
+Generate read-only previews of R package documentation and README files on public repositories owned by this account.
+
+## Submit a batch
+
+Edit `request.json` on `main`. Each entry becomes an independent matrix job. Up to 32 jobs per batch, with four running concurrently; failure of one job does not cancel the others. Use unique IDs for artifacts.
+
+```json
+[
+  {"id": "simmer-docs", "repository": "Moohan/simmer", "ref": "docs/monitoring-and-reneging", "mode": "docs"},
+  {"id": "simmer-baseline", "repository": "Moohan/simmer", "ref": "master", "mode": "docs"}
+]
+```
+
+Optional fields: `mode` (both/docs/readme, default both), `r_version` (default release), `roxygen_version` (default DESCRIPTION RoxygenNote). A single request object is also accepted. Manual workflow dispatch supports one target.
+
+Every push changing request.json starts the entire submitted batch. Replace previous requests unless you want to repeat them. Workflow changes also trigger the current batch.
+
+## Results
+
+Each job records the exact source SHA, build status, file list, statistics and a full binary-capable Git patch. Patches up to 2 MB are printed in the logs; all patches are retained as artifacts for 14 days. No target repository commits or pushes are made. Review each patch against the source SHA before applying only the intended changes. Failed builds may produce partial patches; do not apply them without investigation.
+
+Root-level R packages and conventional README.Rmd or README.qmd files are supported. Dependencies are installed using r-lib/actions. The checked-out package is installed before README rendering. Only run trusted code, since roxygen and README rendering execute package code. The workflow uses read-only repository permissions and does not require a secret.
+
