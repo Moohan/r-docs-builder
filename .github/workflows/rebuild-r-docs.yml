@@ -22,6 +22,10 @@ name: Rebuild R documentation
         default: release
       roxygen_version:
         type: string
+      package_dir:
+        description: Package subdirectory (default repository root)
+        type: string
+        default: '.'
 permissions:
   contents: read
 jobs:
@@ -50,18 +54,20 @@ jobs:
           for i, r in enumerate(requests, 1):
               if not isinstance(r, dict):
                   raise ValueError("Each request must be an object")
-              if set(r) - {"id", "request_id", "repository", "ref", "mode", "r_version", "roxygen_version"}:
+              if set(r) - {"id", "request_id", "repository", "ref", "mode", "r_version", "roxygen_version", "package_dir"}:
                   raise ValueError("Unknown request field")
               job = dict(id=r.get("id", r.get("request_id", f"job-{i}")),
                          repository=r.get("repository"), ref=r.get("ref"),
                          mode=r.get("mode") or "both", r_version=r.get("r_version") or "release",
-                         roxygen_version=r.get("roxygen_version") or "")
+                         roxygen_version=r.get("roxygen_version") or "",
+                         package_dir=r.get("package_dir") or ".")
               patterns = dict(id=r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}",
                               repository=r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+",
                               ref=r"[A-Za-z0-9][A-Za-z0-9._/-]*",
                               mode=r"both|docs|readme",
                               r_version=r"release|devel|oldrel(?:-[0-9]+)?|[0-9]+[.][0-9]+(?:[.][0-9]+)?",
-                              roxygen_version=r"(?:[0-9]+[.][0-9]+[.][0-9]+)?")
+                              roxygen_version=r"(?:[0-9]+[.][0-9]+[.][0-9]+)?",
+                              package_dir=r"[.]|[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*")
               for key, pattern in patterns.items():
                   if not isinstance(job[key], str) or not re.fullmatch(pattern, job[key]):
                       raise ValueError(f"Invalid {key} in request {i}")
@@ -95,7 +101,7 @@ jobs:
           persist-credentials: false
       - name: Record source and choose toolchain
         id: tools
-        working-directory: target
+        working-directory: target/${{ matrix.package_dir }}
         env:
           REPO: ${{ matrix.repository }}
           REF: ${{ matrix.ref }}
@@ -131,21 +137,21 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: target
+          working-directory: target/${{ matrix.package_dir }}
           extra-packages: ${{ steps.tools.outputs.extra }}
           cache: false
           install-pandoc: true
           install-quarto: auto
       - name: Rebuild documentation
         if: matrix.mode != 'readme'
-        working-directory: target
+        working-directory: target/${{ matrix.package_dir }}
         env:
           EXPECTED_ROXYGEN: ${{ steps.tools.outputs.roxygen }}
         run: |
           Rscript --vanilla -e 'v <- as.character(packageVersion("roxygen2")); print(v); expected <- Sys.getenv("EXPECTED_ROXYGEN"); if (nzchar(expected)) stopifnot(v == expected); roxygen2::roxygenise(".")'
       - name: Render README
         if: matrix.mode != 'docs'
-        working-directory: target
+        working-directory: target/${{ matrix.package_dir }}
         run: |
           set -euo pipefail
           if [[ -f README.Rmd && -f README.qmd ]]; then
@@ -164,7 +170,7 @@ jobs:
           test -s README.md
       - name: Report generated changes
         if: always() && steps.checkout.outcome == 'success'
-        working-directory: target
+        working-directory: target/${{ matrix.package_dir }}
         env:
           BUILD_STATUS: ${{ job.status }}
         run: |

@@ -1,14 +1,33 @@
 [
   {
-    "id": "simmer-docs",
-    "repository": "Moohan/simmer",
-    "ref": "docs/monitoring-and-reneging",
+    "id": "stringdist-109",
+    "repository": "Moohan/stringdist",
+    "ref": "docs/metric-terminology-and-api",
+    "mode": "docs",
+    "package_dir": "pkg"
+  },
+  {
+    "id": "fs-527",
+    "repository": "Moohan/fs",
+    "ref": "docs/filesystem-function-comparisons",
+    "mode": "both"
+  },
+  {
+    "id": "rsconnect-1434",
+    "repository": "Moohan/rsconnect",
+    "ref": "docs/http-options-and-bundle-limit",
     "mode": "docs"
   },
   {
-    "id": "simmer-baseline",
-    "repository": "Moohan/simmer",
-    "ref": "master",
-    "mode": "docs"
+    "id": "scales-536",
+    "repository": "Moohan/scales",
+    "ref": "docs/readme-break-functions",
+    "mode": "both"
+  },
+  {
+    "id": "touchstone-177",
+    "repository": "Moohan/touchstone",
+    "ref": "docs/benchmark-examples",
+    "mode": "both"
   }
 ]
