@@ -1,0 +1,201 @@
+name: Rebuild R documentation
+'on':
+  push:
+    branches: [main]
+    paths: [request.json, .github/workflows/rebuild-r-docs.yml]
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: Public fork (owner/repository)
+        required: true
+        type: string
+      ref:
+        description: Branch, tag or SHA
+        required: true
+        type: string
+      mode:
+        type: choice
+        options: [both, docs, readme]
+        default: both
+      r_version:
+        type: string
+        default: release
+      roxygen_version:
+        type: string
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUTS: ${{ toJSON(inputs) }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          data = json.loads(os.environ["INPUTS"] if os.environ["EVENT"] == "workflow_dispatch" else Path("request.json").read_text())
+          requests = data if isinstance(data, list) else [data]
+          if not 1 <= len(requests) <= 32:
+              raise ValueError("Supply 1 to 32 requests")
+          jobs, seen = [], set()
+          for i, r in enumerate(requests, 1):
+              if not isinstance(r, dict):
+                  raise ValueError("Each request must be an object")
+              if set(r) - {"id", "request_id", "repository", "ref", "mode", "r_version", "roxygen_version"}:
+                  raise ValueError("Unknown request field")
+              job = dict(id=r.get("id", r.get("request_id", f"job-{i}")),
+                         repository=r.get("repository"), ref=r.get("ref"),
+                         mode=r.get("mode") or "both", r_version=r.get("r_version") or "release",
+                         roxygen_version=r.get("roxygen_version") or "")
+              patterns = dict(id=r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}",
+                              repository=r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+",
+                              ref=r"[A-Za-z0-9][A-Za-z0-9._/-]*",
+                              mode=r"both|docs|readme",
+                              r_version=r"release|devel|oldrel(?:-[0-9]+)?|[0-9]+[.][0-9]+(?:[.][0-9]+)?",
+                              roxygen_version=r"(?:[0-9]+[.][0-9]+[.][0-9]+)?")
+              for key, pattern in patterns.items():
+                  if not isinstance(job[key], str) or not re.fullmatch(pattern, job[key]):
+                      raise ValueError(f"Invalid {key} in request {i}")
+              if job["repository"].split("/")[0].lower() != os.environ["OWNER"].lower():
+                  raise ValueError("Target must be owned by the workflow host owner")
+              if job["id"] in seen:
+                  raise ValueError("Request IDs must be unique")
+              seen.add(job["id"])
+              jobs.append(job)
+          matrix = {"include": jobs}
+          print(json.dumps(matrix, indent=2))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("matrix=" + json.dumps(matrix, separators=(",", ":")) + "\n")
+          PY
+  rebuild:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    name: ${{ matrix.id }} / ${{ matrix.repository }} @ ${{ matrix.ref }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+        id: checkout
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          path: target
+          persist-credentials: false
+      - name: Record source and choose toolchain
+        id: tools
+        working-directory: target
+        env:
+          REPO: ${{ matrix.repository }}
+          REF: ${{ matrix.ref }}
+          MODE: ${{ matrix.mode }}
+          ROXYGEN: ${{ matrix.roxygen_version }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/preview"
+          printf 'Repository: %s\nRef: %s\nSource SHA: %s\nMode: %s\n' "$REPO" "$REF" "$(git rev-parse HEAD)" "$MODE" | tee "$RUNNER_TEMP/preview/source.txt"
+          test -f DESCRIPTION
+          if [[ "$MODE" == readme ]]; then
+            extra='any::rmarkdown, any::knitr'
+            ROXYGEN=''
+          else
+            if [[ -z "$ROXYGEN" ]]; then
+              ROXYGEN=$(sed -n 's/^RoxygenNote:[[:space:]]*//p' DESCRIPTION | tr -d '\r')
+            fi
+            if [[ -z "$ROXYGEN" ]]; then
+              extra='any::roxygen2, any::rmarkdown, any::knitr'
+            elif [[ "$ROXYGEN" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+              extra="roxygen2@$ROXYGEN, any::rmarkdown, any::knitr"
+            else
+              echo 'Invalid RoxygenNote; specify roxygen_version.'
+              exit 1
+            fi
+          fi
+          printf 'extra=%s\nroxygen=%s\n' "$extra" "$ROXYGEN" >> "$GITHUB_OUTPUT"
+          printf 'Requested roxygen2: %s\n' "$ROXYGEN" >> "$RUNNER_TEMP/preview/source.txt"
+          cat "$RUNNER_TEMP/preview/source.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.r_version }}
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: target
+          extra-packages: ${{ steps.tools.outputs.extra }}
+          cache: false
+          install-pandoc: true
+          install-quarto: auto
+      - name: Rebuild documentation
+        if: matrix.mode != 'readme'
+        working-directory: target
+        env:
+          EXPECTED_ROXYGEN: ${{ steps.tools.outputs.roxygen }}
+        run: |
+          Rscript --vanilla -e 'v <- as.character(packageVersion("roxygen2")); print(v); expected <- Sys.getenv("EXPECTED_ROXYGEN"); if (nzchar(expected)) stopifnot(v == expected); roxygen2::roxygenise(".")'
+      - name: Render README
+        if: matrix.mode != 'docs'
+        working-directory: target
+        run: |
+          set -euo pipefail
+          if [[ -f README.Rmd && -f README.qmd ]]; then
+            echo 'Both README sources exist; cannot choose safely.'
+            exit 1
+          elif [[ ! -f README.Rmd && ! -f README.qmd ]]; then
+            echo 'No README source found; skipping.'
+            exit 0
+          fi
+          R CMD INSTALL --preclean --clean .
+          if [[ -f README.Rmd ]]; then
+            Rscript --vanilla -e 'rmarkdown::render("README.Rmd", output_format="github_document", output_file="README.md", clean=TRUE)'
+          else
+            quarto render README.qmd --to gfm --output README.md
+          fi
+          test -s README.md
+      - name: Report generated changes
+        if: always() && steps.checkout.outcome == 'success'
+        working-directory: target
+        env:
+          BUILD_STATUS: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/preview"
+          mkdir -p "$out"
+          printf 'Build status: %s\n' "$BUILD_STATUS" | tee -a "$out/source.txt"
+          if git ls-files --error-unmatch .github/pkg.lock >/dev/null 2>&1; then
+            git restore -- .github/pkg.lock
+          else
+            rm -f .github/pkg.lock
+          fi
+          git add -A
+          git diff --cached --no-ext-diff --stat | tee "$out/stat.txt"
+          git diff --cached --no-ext-diff --name-status > "$out/files.txt"
+          git diff --cached --no-ext-diff --binary --full-index > "$out/generated.patch"
+          cat "$out/stat.txt" >> "$GITHUB_STEP_SUMMARY"
+          if [[ ! -s "$out/generated.patch" ]]; then
+            echo 'No generated changes.'
+          elif [[ $(wc -c < "$out/generated.patch") -le 2000000 ]]; then
+            marker=$(openssl rand -hex 16)
+            echo "::stop-commands::$marker"
+            cat "$out/generated.patch"
+            echo "::$marker::"
+          else
+            echo 'Patch exceeds 2 MB; download the full artifact.'
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.checkout.outcome == 'success'
+        with:
+          name: preview-${{ matrix.id }}
+          path: ${{ runner.temp }}/preview/
+          retention-days: 14
+          if-no-files-found: error
