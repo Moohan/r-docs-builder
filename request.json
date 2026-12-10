@@ -1,33 +1,21 @@
 [
   {
-    "id": "stringdist-109",
-    "repository": "Moohan/stringdist",
-    "ref": "docs/metric-terminology-and-api",
-    "mode": "docs",
-    "package_dir": "pkg"
-  },
-  {
-    "id": "fs-527",
+    "id": "fs-527-retry",
     "repository": "Moohan/fs",
     "ref": "docs/filesystem-function-comparisons",
-    "mode": "both"
+    "mode": "both",
+    "extra_packages": [
+      "tidyverse"
+    ]
   },
   {
-    "id": "rsconnect-1434",
-    "repository": "Moohan/rsconnect",
-    "ref": "docs/http-options-and-bundle-limit",
-    "mode": "docs"
-  },
-  {
-    "id": "scales-536",
+    "id": "scales-536-retry",
     "repository": "Moohan/scales",
     "ref": "docs/readme-break-functions",
-    "mode": "both"
-  },
-  {
-    "id": "touchstone-177",
-    "repository": "Moohan/touchstone",
-    "ref": "docs/benchmark-examples",
-    "mode": "both"
+    "mode": "both",
+    "extra_packages": [
+      "dplyr",
+      "lubridate"
+    ]
   }
 ]

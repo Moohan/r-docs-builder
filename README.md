@@ -13,7 +13,7 @@ Edit `request.json` on `main`. Each entry becomes an independent matrix job. Up 
 ]
 ```
 
-Optional fields: `mode` (both/docs/readme, default both), `r_version` (default release), `roxygen_version` (default DESCRIPTION RoxygenNote). Use `package_dir` to specify a nested package root, e.g. `pkg` for stringdist. A single request object is also accepted. Manual workflow dispatch supports one target.
+Optional fields: `mode` (both/docs/readme, default both), `r_version` (default release), `roxygen_version` (default DESCRIPTION Config/roxygen2/version or RoxygenNote). Use `extra_packages` (an array of CRAN package names) for dependencies required by README examples but not declared in DESCRIPTION. Use `package_dir` to specify a nested package root, e.g. `pkg` for stringdist. A single request object is also accepted. Manual workflow dispatch supports one target.
 
 Every push changing request.json starts the entire submitted batch. Replace previous requests unless you want to repeat them. Workflow changes also trigger the current batch.
 

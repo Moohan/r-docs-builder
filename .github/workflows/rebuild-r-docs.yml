@@ -22,6 +22,9 @@ name: Rebuild R documentation
         default: release
       roxygen_version:
         type: string
+      extra_packages:
+        description: Additional CRAN packages (comma-separated)
+        type: string
       package_dir:
         description: Package subdirectory (default repository root)
         type: string
@@ -54,9 +57,15 @@ jobs:
           for i, r in enumerate(requests, 1):
               if not isinstance(r, dict):
                   raise ValueError("Each request must be an object")
-              if set(r) - {"id", "request_id", "repository", "ref", "mode", "r_version", "roxygen_version", "package_dir"}:
+              if set(r) - {"id", "request_id", "repository", "ref", "mode", "r_version", "roxygen_version", "package_dir", "extra_packages"}:
                   raise ValueError("Unknown request field")
-              job = dict(id=r.get("id", r.get("request_id", f"job-{i}")),
+              extras = r.get("extra_packages") or []
+              if isinstance(extras, str):
+                  extras = [p.strip() for p in extras.split(",") if p.strip()]
+              if not isinstance(extras, list) or len(extras) > 50 or any(not isinstance(p, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9.]*", p) for p in extras):
+                  raise ValueError("extra_packages must contain valid CRAN package names")
+              job = dict(extra_packages=",".join(dict.fromkeys(extras)),
+                         id=r.get("id", r.get("request_id", f"job-{i}")),
                          repository=r.get("repository"), ref=r.get("ref"),
                          mode=r.get("mode") or "both", r_version=r.get("r_version") or "release",
                          roxygen_version=r.get("roxygen_version") or "",
@@ -107,6 +116,7 @@ jobs:
           REF: ${{ matrix.ref }}
           MODE: ${{ matrix.mode }}
           ROXYGEN: ${{ matrix.roxygen_version }}
+          EXTRA_PACKAGES: ${{ matrix.extra_packages }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/preview"
@@ -117,7 +127,10 @@ jobs:
             ROXYGEN=''
           else
             if [[ -z "$ROXYGEN" ]]; then
-              ROXYGEN=$(sed -n 's/^RoxygenNote:[[:space:]]*//p' DESCRIPTION | tr -d '\r')
+              ROXYGEN=$(sed -n 's/^Config\/roxygen2\/version:[[:space:]]*//p' DESCRIPTION | tr -d '\r')
+              if [[ -z "$ROXYGEN" ]]; then
+                ROXYGEN=$(sed -n 's/^RoxygenNote:[[:space:]]*//p' DESCRIPTION | tr -d '\r')
+              fi
             fi
             if [[ -z "$ROXYGEN" ]]; then
               extra='any::roxygen2, any::rmarkdown, any::knitr'
@@ -127,6 +140,12 @@ jobs:
               echo 'Invalid RoxygenNote; specify roxygen_version.'
               exit 1
             fi
+          fi
+          if [[ -n "$EXTRA_PACKAGES" ]]; then
+            IFS=, read -ra packages <<< "$EXTRA_PACKAGES"
+            for package in "${packages[@]}"; do
+              extra+=", any::$package"
+            done
           fi
           printf 'extra=%s\nroxygen=%s\n' "$extra" "$ROXYGEN" >> "$GITHUB_OUTPUT"
           printf 'Requested roxygen2: %s\n' "$ROXYGEN" >> "$RUNNER_TEMP/preview/source.txt"
@@ -163,7 +182,7 @@ jobs:
           fi
           R CMD INSTALL --preclean --clean .
           if [[ -f README.Rmd ]]; then
-            Rscript --vanilla -e 'rmarkdown::render("README.Rmd", output_format="github_document", output_file="README.md", clean=TRUE)'
+            Rscript --vanilla -e 'rmarkdown::render("README.Rmd", output_format="github_document", output_options=list(html_preview=FALSE), output_file="README.md", clean=TRUE)'
           else
             quarto render README.qmd --to gfm --output README.md
           fi
