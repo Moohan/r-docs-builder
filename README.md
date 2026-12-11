@@ -1,10 +1,12 @@
 # R documentation builder
 
-Generate read-only previews of R package documentation and README files on public repositories owned by this account.
+A GitHub Actions tool for checking what an R package documentation rebuild would change. I use it to generate patches for public repositories under my GitHub account without pushing back to the source branches.
+
+For one target, run [Rebuild R documentation](.github/workflows/rebuild-r-docs.yml) manually from the Actions tab. Use `request.json` for several targets. The builder executes package and README code, so only submit code you trust.
 
 ## Submit a batch
 
-Edit `request.json` on `main`. Each entry becomes an independent matrix job. Up to 32 jobs per batch, with four running concurrently; failure of one job does not cancel the others. Use unique IDs for artifacts.
+Edit `request.json` on `main`. Each entry becomes an independent matrix job. Up to 32 jobs per batch, with four running concurrently; failure of one job does not cancel the others. Use unique IDs for artifacts; replace the example repositories and refs with your targets.
 
 ```json
 [
@@ -23,3 +25,6 @@ Each job records the exact source SHA, build status, file list, statistics and a
 
 R packages at the root or in a specified subdirectory and conventional README.Rmd or README.qmd files are supported. Dependencies are installed using r-lib/actions. The checked-out package is installed before README rendering. Only run trusted code, since roxygen and README rendering execute package code. The workflow uses read-only repository permissions and does not require a secret.
 
+## Licence
+
+The workflow and repository configuration are [MIT-licensed](LICENSE). This does not change the licence of any target repository or generated content.
