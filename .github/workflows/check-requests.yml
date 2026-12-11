@@ -1,0 +1,95 @@
+name: Check documentation requests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - request.json
+      - .github/workflows/rebuild-r-docs.yml
+      - .github/workflows/check-requests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Exercise the request planner locally
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import textwrap
+
+          root = Path.cwd()
+          source = (root / ".github/workflows/rebuild-r-docs.yml").read_text()
+          # Check the actual planner, without running any rebuild steps.
+          blocks = re.findall(r"(?m)^          python3 - <<'PY'\n((?:^          [^\n]*\n|^\n)*?)^          PY$", source)
+          if len(blocks) != 1:
+              raise SystemExit("Expected exactly one embedded Python planner")
+          planner = textwrap.dedent(blocks[0])
+          owner = os.environ["OWNER"]
+          actual_request = json.loads((root / "request.json").read_text())
+          example = dict(repository=f"{owner}/example", ref="main")
+
+          def plan(data, event="push"):
+              with tempfile.TemporaryDirectory() as tmp:
+                  folder = Path(tmp)
+                  output = folder / "output"
+                  payload = json.dumps(data)
+                  (folder / "request.json").write_text(payload)
+                  result = subprocess.run(
+                      [sys.executable, "-c", planner],
+                      cwd=folder,
+                      env=dict(OWNER=owner, EVENT=event, INPUTS=payload, GITHUB_OUTPUT=str(output)),
+                      capture_output=True, text=True, timeout=15,
+                  )
+                  if result.returncode:
+                      return None, result.stderr
+                  return json.loads(output.read_text().removeprefix("matrix="))["include"], ""
+
+          def accept(data, event="push"):
+              jobs, error = plan(data, event)
+              if jobs is None:
+                  raise AssertionError(error)
+              return jobs
+
+          def reject(data, message):
+              jobs, error = plan(data)
+              if jobs is not None or message not in error:
+                  raise AssertionError(f"Expected {message!r}, got {jobs!r}, {error!r}")
+
+          assert len(accept(actual_request)) == (
+              len(actual_request) if isinstance(actual_request, list) else 1
+          )
+          job, = accept(example)
+          assert (job["id"], job["mode"], job["r_version"], job["package_dir"]) == (
+              "job-1", "both", "release", "."
+          )
+          job, = accept(
+              {**example, "mode": "readme", "package_dir": "pkg",
+               "extra_packages": "knitr, rmarkdown, knitr"}, "workflow_dispatch"
+          )
+          assert (job["mode"], job["package_dir"], job["extra_packages"]) == (
+              "readme", "pkg", "knitr,rmarkdown"
+          )
+          reject([], "Supply 1 to 32 requests")
+          reject([example] * 33, "Supply 1 to 32 requests")
+          reject([{**example, "id": "same"}] * 2, "Request IDs must be unique")
+          reject({**example, "repository": f"{owner}-other/example"}, "Target must be owned")
+          reject({**example, "package_dir": "../outside"}, "Invalid package_dir")
+          reject({**example, "extra_packages": ["/tmp/untrusted"]}, "must contain valid CRAN package names")
+          print("Request planner validated without fetching any target repositories.")
+          PY
