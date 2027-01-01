@@ -150,11 +150,11 @@ jobs:
           printf 'extra=%s\nroxygen=%s\n' "$extra" "$ROXYGEN" >> "$GITHUB_OUTPUT"
           printf 'Requested roxygen2: %s\n' "$ROXYGEN" >> "$RUNNER_TEMP/preview/source.txt"
           cat "$RUNNER_TEMP/preview/source.txt" >> "$GITHUB_STEP_SUMMARY"
-      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         with:
           r-version: ${{ matrix.r_version }}
           use-public-rspm: true
-      - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         with:
           working-directory: target/${{ matrix.package_dir }}
           extra-packages: ${{ steps.tools.outputs.extra }}
